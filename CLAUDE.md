@@ -44,7 +44,7 @@ anydev/
 - **dnsmasq for `*.lndo.site`:** `entrypoint.sh` starts a dnsmasq instance that resolves `*.lndo.site` to the Docker host gateway, so Lando development URLs are reachable from inside the container
 - **Environment persistence:** `entrypoint.sh` writes Docker env vars to `~/.docker-env`, which is sourced from `~/.bashrc`. This ensures environment variables are available in Code Server's integrated terminal (which spawns new bash sessions that don't inherit PID 1's environment)
 - **npm cache volume:** A named `npm-cache` volume persists npm's cache across container restarts
-- **Claude Code:** Installed globally (`@anthropic-ai/claude-code`); `~/.claude` and `~/.claude.json` bind-mounted from host for credential passthrough; portable customizations in `claude-config/` (see below)
+- **Claude Code:** Installed globally (`@anthropic-ai/claude-code`); `~/.claude` bind-mounted from host for credential passthrough; the container sets `CLAUDE_CONFIG_DIR=/home/coder/.claude` so `.claude.json` lives inside that directory mount rather than as a single-file mount (single-file bind mounts break on Docker Desktop/WSL2 when the host rewrites the file — see README). `entrypoint.sh` seeds `~/.claude/.claude.json` from `~/.claude/backups/` on first start. Portable customizations in `claude-config/` (see below)
 
 ## Lando Integration
 
@@ -122,6 +122,7 @@ Build args: `USER_UID`, `USER_GID`, `DOCKER_GID`, `PHP_VERSION` (default 8.3), `
 7. Composer global packages installed as root won't appear on coder's PATH
 8. Use `docker compose` (space, plugin form), not legacy `docker-compose`
 9. `DOCKER_GID` must match the host Docker socket GID (`stat -c '%g' /var/run/docker.sock`)
+10. Never bind-mount a single file that the host rewrites atomically (e.g. `~/.claude.json`) — Docker Desktop/WSL2 pins the mount to the inode at container-create time, and later `docker compose up` fails with an OCI "error mounting ... no such file or directory". Mount the containing directory instead
 
 ## Development Conventions
 

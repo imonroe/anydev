@@ -220,7 +220,6 @@ anydev/
 | `GIT_USER_EMAIL` | Git commit author email | `ian@example.com` |
 | `GITHUB_TOKEN` | GitHub personal access token for `gh` CLI | *(secret)* |
 | `CLAUDE_CONFIG_DIR` | Absolute path to `~/.claude` on host | `/home/ian/.claude` |
-| `CLAUDE_CREDENTIALS` | Absolute path to `~/.claude.json` on host | `/home/ian/.claude.json` |
 | `ACQUIA_KEY` | Acquia Cloud API key | *(secret)* |
 | `ACQUIA_SECRET` | Acquia Cloud API secret | *(secret)* |
 | `ACSF_API_KEY` | Acquia Site Factory API key | *(secret)* |

@@ -27,6 +27,11 @@ services:
       - VAULT_ADDR=${VAULT_ADDR}
       - VAULT_USER=${VAULT_USER}
       - VAULT_PASS=${VAULT_PASS}
+      # Keep Claude Code's .claude.json inside the ~/.claude directory mount.
+      # A single-file bind mount of ~/.claude.json breaks on Docker Desktop/WSL2:
+      # the per-file mount shim pins the source inode at container-create time,
+      # and Claude Code replaces that inode on every atomic rewrite.
+      - CLAUDE_CONFIG_DIR=/home/coder/.claude
     volumes:
       - ${HOST_CODE_DIR:?HOST_CODE_DIR must be set to an absolute host path}:/home/coder/code
       - ${HOST_CODE_DIR}:${HOST_CODE_DIR}
@@ -36,7 +41,6 @@ services:
       - ~/.ssh:/home/coder/.ssh
       - npm-cache:/home/coder/.npm
       - ${CLAUDE_CONFIG_DIR:-~/.claude}:/home/coder/.claude
-      - ${CLAUDE_CREDENTIALS:-~/.claude.json}:/home/coder/.claude.json
       - ./claude-config:/home/coder/claude-config
       - /var/run/docker.sock:/var/run/docker.sock
       - ~/.acquia:/home/coder/.acquia:ro

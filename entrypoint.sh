@@ -121,6 +121,28 @@ else
   echo "Warning: claude-config not mounted at $CLAUDE_CONFIG_REPO — skipping." >&2
 fi
 
+# Seed .claude.json inside CLAUDE_CONFIG_DIR on first run. The container sets
+# CLAUDE_CONFIG_DIR=/home/coder/.claude so Claude Code keeps its account/state
+# file inside the directory mount (a single-file mount of ~/.claude.json is
+# unreliable on Docker Desktop/WSL2). The host's own copy lives at
+# ~/.claude.json and is not mounted; if this is the first start since that
+# change, restore the newest backup Claude Code writes to ~/.claude/backups/
+# so account info, onboarding state, and project trust carry over.
+CLAUDE_STATE="${CLAUDE_CONFIG_DIR:-$CLAUDE_CONFIG_HOME}/.claude.json"
+if [ ! -e "$CLAUDE_STATE" ]; then
+  seed="$(ls -t "$CLAUDE_CONFIG_HOME"/backups/.claude.json.backup.* 2>/dev/null | head -n 1 || true)"
+  if [ -n "$seed" ] && python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$seed" 2>/dev/null; then
+    cp "$seed" "$CLAUDE_STATE"
+    chown coder:coder "$CLAUDE_STATE"
+    chmod 600 "$CLAUDE_STATE"
+    echo "Seeded $CLAUDE_STATE from $(basename "$seed")." >&2
+  else
+    echo "Note: $CLAUDE_STATE not found and no backup to seed from." >&2
+    echo "  Claude Code will run first-time onboarding in the container." >&2
+    echo "  To carry over host state: cp ~/.claude.json ~/.claude/.claude.json" >&2
+  fi
+fi
+
 # Validate SSH keys are accessible
 if [ -d /home/coder/.ssh ] && [ -n "$(ls -A /home/coder/.ssh 2>/dev/null)" ]; then
   echo "SSH keys detected at /home/coder/.ssh" >&2
@@ -136,7 +158,7 @@ fi
 ENV_FILE="/home/coder/.docker-env"
 : > "$ENV_FILE"
 for var in GITHUB_TOKEN GIT_USER_NAME GIT_USER_EMAIL \
-           HOST_CODE_DIR HOST_HOME_DIR \
+           HOST_CODE_DIR HOST_HOME_DIR CLAUDE_CONFIG_DIR \
            ACQUIA_KEY ACQUIA_SECRET ACSF_API_KEY ACSF_USERNAME \
            OPENAI_KEY HOMEASSISTANT_WEBHOOK CLAUDE_STOP_WEBHOOK_URL \
            VAULT_ADDR VAULT_USER VAULT_PASS; do
@@ -146,6 +168,13 @@ for var in GITHUB_TOKEN GIT_USER_NAME GIT_USER_EMAIL \
   fi
 done
 chown coder:coder "$ENV_FILE"
+# The dotfile symlink pass at the top of this script ran before this file
+# existed, so link it into the remapped home explicitly; otherwise ~/.bashrc
+# (which resolves ~ to HOST_HOME_DIR) never finds it on a fresh container.
+if [ -n "${HOST_HOME_DIR:-}" ] && [ "${HOST_HOME_DIR}" != "/home/coder" ] \
+   && [ ! -e "${HOST_HOME_DIR}/.docker-env" ] && [ ! -L "${HOST_HOME_DIR}/.docker-env" ]; then
+  ln -s "$ENV_FILE" "${HOST_HOME_DIR}/.docker-env"
+fi
 # Ensure ~/.bashrc sources the file (idempotent — only adds the line once)
 BASHRC="/home/coder/.bashrc"
 if ! grep -q '\.docker-env' "$BASHRC" 2>/dev/null; then

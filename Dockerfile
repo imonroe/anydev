@@ -180,8 +180,7 @@ ENV PATH="/home/coder/code/src:${PATH}"
 
 # Pre-create directories to prevent bind-mounts from creating them as directories
 RUN mkdir -p /home/coder/.local/share/code-server/User \
-    && mkdir -p /home/coder/.claude \
-    && touch /home/coder/.claude.json
+    && mkdir -p /home/coder/.claude
 
 # Install VS Code extensions from extensions.txt
 COPY extensions.txt /home/coder/extensions.txt

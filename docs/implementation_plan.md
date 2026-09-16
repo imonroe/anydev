@@ -218,10 +218,9 @@ The most critical file. Every layer ordering decision has cache implications.
   5. `./config/settings.json:/home/coder/.local/share/code-server/User/settings.json` — bind-mount, read-write (so UI edits flow back to the repo file)
   6. `~/.ssh:/home/coder/.ssh` — SSH keys from host, read-write (allows `known_hosts` updates)
   7. `npm-cache:/home/coder/.npm` — named volume for npm cache persistence
-  8. `${CLAUDE_CONFIG_DIR:-~/.claude}:/home/coder/.claude` — Claude Code credentials passthrough
-  9. `${CLAUDE_CREDENTIALS:-~/.claude.json}:/home/coder/.claude.json` — Claude Code credentials passthrough
-  10. `./claude-config:/home/coder/claude-config` — portable Claude Code customizations (commands, agents, settings, MCP config)
-  11. `/var/run/docker.sock:/var/run/docker.sock` — Docker socket for Docker CLI and Lando CLI
+  8. `${CLAUDE_CONFIG_DIR:-~/.claude}:/home/coder/.claude` — Claude Code credentials passthrough. `.claude.json` is deliberately not mounted as a separate single file: the container sets `CLAUDE_CONFIG_DIR=/home/coder/.claude` so Claude Code stores it inside this directory mount (single-file bind mounts on Docker Desktop/WSL2 dangle once the host rewrites the file's inode). `entrypoint.sh` seeds it from `~/.claude/backups/` on first start.
+  9. `./claude-config:/home/coder/claude-config` — portable Claude Code customizations (commands, agents, settings, MCP config)
+  10. `/var/run/docker.sock:/var/run/docker.sock` — Docker socket for Docker CLI and Lando CLI
 
 - `volumes` top-level — declare: `code-server-extensions: {}` and `npm-cache: {}`
 

@@ -68,7 +68,7 @@ The host Docker socket is mounted into the container, giving the Docker CLI and 
    - `HOST_HOME_DIR` — absolute path to your home directory on the host (e.g., `/home/ian`)
    - `HOST_CODE_DIR` — absolute path to your code directory (e.g., `/home/ian/code`)
    - `GIT_USER_NAME` and `GIT_USER_EMAIL` — your git identity
-   - `CLAUDE_CONFIG_DIR` and `CLAUDE_CREDENTIALS` — absolute paths to your Claude Code config (e.g., `/home/ian/.claude` and `/home/ian/.claude.json`). **Use absolute paths — Docker Compose does not expand `~` in `.env` values.**
+   - `CLAUDE_CONFIG_DIR` — absolute path to your Claude Code config directory (e.g., `/home/ian/.claude`). **Use an absolute path — Docker Compose does not expand `~` in `.env` values.**
 
 4. **Build and start:**
    ```sh
@@ -143,7 +143,15 @@ Additionally, the entrypoint sets up `HOST_HOME_DIR` so that `os.homedir()` (use
 
 ## Claude Code
 
-Claude Code is installed globally in the container and authenticated via bind-mounted host credentials (`~/.claude` and `~/.claude.json`). Run `claude` on the host first to complete the initial OAuth login, then it works inside the container automatically.
+Claude Code is installed globally in the container and authenticated via the bind-mounted host config directory (`~/.claude`, which holds the OAuth credentials). Run `claude` on the host first to complete the initial OAuth login, then it works inside the container automatically.
+
+### Where `.claude.json` lives
+
+Claude Code keeps account info, onboarding state, and per-project trust/settings in `.claude.json`. On the host that file is `~/.claude.json`, but the container does **not** bind-mount it as a single file: on Docker Desktop + WSL2 a single-file bind mount is pinned to the source file's inode when the container is created, and Claude Code rewrites the file atomically (temp file + rename), which replaces the inode and leaves the mount dangling. The next `docker compose up` then fails with an OCI `error mounting ... /home/coder/.claude.json ... no such file or directory`.
+
+Instead, the container sets `CLAUDE_CONFIG_DIR=/home/coder/.claude`, so Claude Code stores the file at `~/.claude/.claude.json` — inside the directory mount, which is unaffected by inode changes. On first start the entrypoint seeds that file from the newest `~/.claude/backups/.claude.json.backup.*` (Claude Code writes these itself), so your account and project state carry over. If no backup exists, copy it manually: `cp ~/.claude.json ~/.claude/.claude.json`.
+
+From then on the host (`~/.claude.json`) and container (`~/.claude/.claude.json`) copies evolve independently. If you want a single shared file again, point the host at the same location by adding `export CLAUDE_CONFIG_DIR="$HOME/.claude"` to your shell profile and moving `~/.claude.json` to `~/.claude/.claude.json`.
 
 ### Portable Customizations (`claude-config/`)
 
@@ -237,7 +245,6 @@ All environment variables are configured in `.env` (copied from `.env.example`).
 | `GIT_USER_NAME` / `GIT_USER_EMAIL` | Git identity inside the container | Yes |
 | `GITHUB_TOKEN` | Personal access token for `gh` CLI | No |
 | `CLAUDE_CONFIG_DIR` | Absolute path to `~/.claude` on host | No (defaults to `~/.claude`) |
-| `CLAUDE_CREDENTIALS` | Absolute path to `~/.claude.json` on host | No (defaults to `~/.claude.json`) |
 | `ACQUIA_KEY` / `ACQUIA_SECRET` | Acquia Cloud API credentials | No |
 | `ACSF_API_KEY` / `ACSF_USERNAME` | Acquia Site Factory credentials | No |
 | `VAULT_ADDR` / `VAULT_USER` / `VAULT_PASS` | HashiCorp Vault connection details | No |
@@ -290,7 +297,11 @@ See `.env.example` for the full list with descriptions.
 
 **Claude Code not authenticating:**
 - Run `claude` on the host first to complete OAuth login
-- Ensure `CLAUDE_CONFIG_DIR` and `CLAUDE_CREDENTIALS` in `.env` use absolute paths (not `~`)
+- Ensure `CLAUDE_CONFIG_DIR` in `.env` uses an absolute path (not `~`)
+- If Claude Code in the container runs first-time onboarding, `~/.claude/.claude.json` is missing — see "Where `.claude.json` lives" above
+
+**`docker compose up` fails with `error mounting ... no such file or directory` on a bind-mounted file:**
+- This is the Docker Desktop/WSL2 single-file bind-mount problem described under "Where `.claude.json` lives". `docker compose up -d --force-recreate` regenerates the mount as a one-off fix; the durable fix is to not bind-mount single files that get rewritten on the host
 
 **Environment variables not available in Code Server terminal:**
 - The entrypoint writes env vars to `~/.docker-env` which is sourced from `~/.bashrc`
