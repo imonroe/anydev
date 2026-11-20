@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-anydev is a portable, self-contained Docker-based development environment that provides browser-accessible VS Code (via code-server) with PHP 8.3, Node.js 22.x, and Python 3 pre-installed. It targets PHP/Drupal development on Windows WSL2 + Docker.
+anydev is a portable, self-contained Docker-based development environment that provides browser-accessible VS Code (via code-server) with PHP 8.4, Node.js 24.x, and Python 3 pre-installed. It targets PHP/Drupal development on Windows WSL2 + Docker.
 
 ## Repository Structure
 
@@ -84,9 +84,10 @@ The `claude-config/` directory holds portable Claude Code configuration that tra
 
 | Tool | Install method | Available as |
 |------|---------------|--------------|
-| PHP 8.3 + extensions | apt (Ondrej Sury Debian repo) | `php`, `php8.3` |
+| PHP 8.4 + extensions | apt (Ondrej Sury Debian repo) | `php`, `php8.4` |
 | Composer | Official installer | `composer` |
-| Node.js 22 LTS | NodeSource apt repo | `node`, `npm` |
+| PHPUnit (global fallback) | phar from phar.phpunit.de (`PHPUNIT_MAJOR`) | `phpunit` |
+| Node.js 24 LTS | NodeSource apt repo | `node`, `npm` |
 | yarn | `npm install -g` | `yarn` |
 | bun | Official installer (bun.sh) | `bun`, `bunx` |
 | Playwright + Chromium | `npm install -g playwright` + `playwright install --with-deps chromium` | `playwright` (browsers in `/opt/pw-browsers`) |
@@ -108,7 +109,7 @@ docker compose up -d             # Start in background
 docker compose down              # Stop
 ```
 
-Build args: `USER_UID`, `USER_GID`, `DOCKER_GID`, `PHP_VERSION` (default 8.3), `NODE_MAJOR` (default 22), `LANDO_VERSION` (default 3.26.2)
+Build args: `USER_UID`, `USER_GID`, `DOCKER_GID`, `PHP_VERSION` (default 8.4), `PHPUNIT_MAJOR` (default 13; must be compatible with `PHP_VERSION`), `NODE_MAJOR` (default 24), `LANDO_VERSION` (default 3.26.9)
 
 ## Important Gotchas
 
@@ -123,6 +124,7 @@ Build args: `USER_UID`, `USER_GID`, `DOCKER_GID`, `PHP_VERSION` (default 8.3), `
 8. Use `docker compose` (space, plugin form), not legacy `docker-compose`
 9. `DOCKER_GID` must match the host Docker socket GID (`stat -c '%g' /var/run/docker.sock`)
 10. Never bind-mount a single file that the host rewrites atomically (e.g. `~/.claude.json`) — Docker Desktop/WSL2 pins the mount to the inode at container-create time, and later `docker compose up` fails with an OCI "error mounting ... no such file or directory". Mount the containing directory instead
+11. PHP version is referenced in two places: `PHP_VERSION` build arg (runtime) and `intelephense.environment.phpVersion` in `config/settings.json` (IntelliSense). Keep them in sync
 
 ## Development Conventions
 

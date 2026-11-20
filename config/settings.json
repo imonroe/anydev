@@ -4,6 +4,7 @@
   "files.trimTrailingWhitespace": true,
   "files.insertFinalNewline": true,
   "php.validate.executablePath": "/usr/bin/php",
+  "intelephense.environment.phpVersion": "8.4.0",
   "terminal.integrated.defaultProfile.linux": "bash",
   "git.autofetch": false,
   "workbench.colorTheme": "Dark Modern",
@@ -11,5 +12,14 @@
   "claudeCode.preferredLocation": "panel",
   "remote.autoForwardPortsSource": "hybrid",
   "claudeCode.hideOnboarding": true,
-  "diffEditor.maxComputationTime": 0
+  "diffEditor.maxComputationTime": 0,
+  "terminal.integrated.initialHint": false,
+  "[json]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "terminal.integrated.cursorBlinking": true,
+  "terminal.integrated.fontFamily": "Consolas",
+  "terminal.integrated.fontSize": 14,
+  "terminal.integrated.fontWeight": "normal",
+  "terminal.integrated.gpuAcceleration": "off"
 }

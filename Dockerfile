@@ -3,9 +3,10 @@ FROM codercom/code-server:latest
 ARG USER_UID=1000
 ARG USER_GID=1000
 ARG DOCKER_GID=1001
-ARG PHP_VERSION=8.3
-ARG NODE_MAJOR=22
-ARG LANDO_VERSION=3.26.2
+ARG PHP_VERSION=8.4
+ARG PHPUNIT_MAJOR=13
+ARG NODE_MAJOR=24
+ARG LANDO_VERSION=3.26.9
 
 # --- Root operations: UID/GID adjustment and system packages ---
 USER root
@@ -58,6 +59,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install Composer via official installer
 RUN curl -fsSL https://getcomposer.org/installer | php -- \
     --install-dir=/usr/local/bin --filename=composer
+
+# Install PHPUnit (global phar) as a fallback test runner.
+# Projects should still prefer their own vendor/bin/phpunit (Drupal pins its own
+# PHPUnit version via composer); this global binary covers ad-hoc scripts and
+# projects without a composer-managed PHPUnit. PHPUnit 13 requires PHP >= 8.4 —
+# lower PHPUNIT_MAJOR if you build with an older PHP_VERSION (12 needs >= 8.3).
+RUN curl -fsSL https://phar.phpunit.de/phpunit-${PHPUNIT_MAJOR}.phar -o /usr/local/bin/phpunit \
+    && chmod +x /usr/local/bin/phpunit \
+    && phpunit --version
 
 # Add NodeSource repository
 RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash -
@@ -126,7 +136,7 @@ RUN curl -fsSL https://github.com/drush-ops/drush-launcher/releases/latest/downl
 # Install nvm (Node Version Manager) for switching Node versions per project
 # PROFILE=/dev/null prevents nvm from modifying root's shell profiles during install;
 # we add the source lines to coder's .bashrc manually below.
-ARG NVM_VERSION=0.40.1
+ARG NVM_VERSION=0.41.0
 RUN mkdir -p /home/coder/.nvm \
     && curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v${NVM_VERSION}/install.sh \
     | NVM_DIR=/home/coder/.nvm PROFILE=/dev/null bash \

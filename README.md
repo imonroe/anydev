@@ -9,8 +9,8 @@ Built for PHP/Drupal development, with Composer, Drush Launcher, and a curated s
 ## What's Included
 
 - **Code Server** — VS Code in the browser, accessible on a configurable local port
-- **PHP 8.3** + Composer + Drush Launcher + Xdebug
-- **Node.js 22 LTS** + npm + yarn + [bun](https://bun.sh) (fast JavaScript runtime & package manager)
+- **PHP 8.4** + Composer + PHPUnit + Drush Launcher + Xdebug
+- **Node.js 24 LTS** + npm + yarn + [bun](https://bun.sh) (fast JavaScript runtime & package manager)
 - **[Playwright](https://playwright.dev)** + Chromium (with OS dependencies) — preinstalled for browser automation; browsers live in a shared `PLAYWRIGHT_BROWSERS_PATH`
 - **Python 3** + pip + venv + [uv](https://github.com/astral-sh/uv) (fast Python package manager)
 - **Git** with SSH key access via `~/.ssh` mount (read-write for `known_hosts` updates)
@@ -209,9 +209,16 @@ docker compose up -d
 Edit the build args in `docker-compose.yml` or pass them on the command line:
 
 ```sh
-docker compose build --build-arg PHP_VERSION=8.2 --build-arg NODE_MAJOR=20
+docker compose build --build-arg PHP_VERSION=8.3 --build-arg PHPUNIT_MAJOR=12 --build-arg NODE_MAJOR=20
 docker compose up -d
 ```
+
+When changing PHP versions, also:
+
+- Lower `PHPUNIT_MAJOR` if needed — PHPUnit 13 requires PHP 8.4+, PHPUnit 12 requires 8.3+.
+- Update `intelephense.environment.phpVersion` in `config/settings.json` so IntelliSense matches the runtime.
+
+The global `phpunit` is a fallback; projects with PHPUnit in `composer.json` (e.g. Drupal) should run `vendor/bin/phpunit` to use their pinned version.
 
 ---
 
