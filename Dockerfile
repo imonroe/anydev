@@ -56,9 +56,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     php${PHP_VERSION}-xdebug \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Composer via official installer
-RUN curl -fsSL https://getcomposer.org/installer | php -- \
-    --install-dir=/usr/local/bin --filename=composer
+# Install Composer via official installer, verifying the installer's SHA-384
+# against the published signature before running it.
+RUN EXPECTED_SIG="$(curl -fsSL https://composer.github.io/installer.sig)" \
+    && curl -fsSL https://getcomposer.org/installer -o /tmp/composer-setup.php \
+    && ACTUAL_SIG="$(php -r "echo hash_file('sha384', '/tmp/composer-setup.php');")" \
+    && if [ "$EXPECTED_SIG" != "$ACTUAL_SIG" ]; then \
+         echo "ERROR: Invalid Composer installer checksum" >&2; rm -f /tmp/composer-setup.php; exit 1; \
+       fi \
+    && php /tmp/composer-setup.php --quiet --install-dir=/usr/local/bin --filename=composer \
+    && rm -f /tmp/composer-setup.php
 
 # Install PHPUnit (global phar) as a fallback test runner.
 # Projects should still prefer their own vendor/bin/phpunit (Drupal pins its own
@@ -180,17 +187,21 @@ USER coder
 # Set up PATH additions and nvm sourcing for interactive shells.
 # No npm prefix is set — nvm manages per-version global installs;
 # system-level tools (claude, lando, etc.) are installed as root above.
-RUN echo 'export PATH="/home/ian/.lando/bin:$PATH"' >> /home/coder/.bashrc \
-    && echo 'export PATH="/home/coder/code/src:$PATH"' >> /home/coder/.bashrc \
+# $HOME is expanded at shell start-up (single quotes), so it follows the
+# HOST_HOME_DIR remap done by entrypoint.sh instead of hard-coding a username.
+# /home/coder/src is this repo's src/ directory, bind-mounted by docker-compose.yml.
+RUN echo 'export PATH="$HOME/.lando/bin:$PATH"' >> /home/coder/.bashrc \
+    && echo 'export PATH="/home/coder/src:$PATH"' >> /home/coder/.bashrc \
     && echo 'export PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers' >> /home/coder/.bashrc \
     && echo 'export NVM_DIR="/home/coder/.nvm"' >> /home/coder/.bashrc \
     && echo '[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"' >> /home/coder/.bashrc \
     && echo '[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"' >> /home/coder/.bashrc
-ENV PATH="/home/coder/code/src:${PATH}"
+ENV PATH="/home/coder/src:${PATH}"
 
 # Pre-create directories to prevent bind-mounts from creating them as directories
 RUN mkdir -p /home/coder/.local/share/code-server/User \
-    && mkdir -p /home/coder/.claude
+    && mkdir -p /home/coder/.claude \
+    && mkdir -p /home/coder/src
 
 # Install VS Code extensions from extensions.txt
 COPY extensions.txt /home/coder/extensions.txt

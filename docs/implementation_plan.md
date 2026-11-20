@@ -18,23 +18,27 @@ This document translates the PRD decisions and open questions into a concrete, s
 ---
 
 ### 2. PHP Version Flexibility
-**Decision:** Pin to PHP 8.3 as the single version. No `update-alternatives` multi-version support for MVP.
+**Decision:** Pin to a single PHP version, currently **8.4** (originally 8.3, updated Nov 2026). No `update-alternatives` multi-version support for MVP.
 
 **Justification:** Drupal 10/11 require PHP 8.1+, and teams typically pin to one version per project. The Lando stack (not this container) runs PHP for the application — this container's PHP is primarily for Composer, linting, and static analysis. A single pinned version simplifies the image. Switching PHP versions requires a rebuild, which is acceptable. Expose a `PHP_VERSION` build arg to make the pin visible and easy to change.
+
+**Related settings:** a global PHPUnit phar is installed with its major version set by `PHPUNIT_MAJOR`, which must support the chosen PHP version (PHPUnit 13 needs PHP 8.4+, PHPUnit 12 needs 8.3+). Intelephense's target version is set separately in `config/settings.json` (`intelephense.environment.phpVersion`) and must be updated alongside `PHP_VERSION`.
 
 ---
 
 ### 2a. SSH Access
-**Decision:** ~~SSH agent forwarding via `SSH_AUTH_SOCK`.~~ **[Revised]** Read-only bind-mount of `~/.ssh` into the container.
+**Decision:** ~~SSH agent forwarding via `SSH_AUTH_SOCK`.~~ **[Revised]** Read-write bind-mount of `~/.ssh` into the container.
 
 **Revised justification:** The `SSH_AUTH_SOCK` socket path on WSL2 changes after reboots and agent restarts, requiring manual `.env` updates. The bind-mount is simpler, requires no ongoing maintenance, and is secure given that the container runs as the same UID/GID as the host user. The mount is read-write (not read-only) to allow `known_hosts` updates when connecting to new servers.
 
 ---
 
 ### 3. Node Version Management
-**Decision:** Install a single LTS Node.js version (Node 22 LTS) via NodeSource. No `nvm` or `fnm` for MVP.
+**Decision:** Install a single LTS Node.js version via NodeSource as the system Node, currently **Node 24 LTS** (originally 22). ~~No `nvm` or `fnm` for MVP.~~ **[Revised]** nvm is also installed, for projects that need a different Node version.
 
-**Justification:** `nvm`/`fnm` require shell initialization that interacts poorly with Code Server's integrated terminal in non-login shell environments. For Drupal-focused work, Node is primarily used for theme compilation and most tooling tracks LTS without issue. Expose a `NODE_MAJOR` build arg to make the version easy to change.
+**Justification:** For Drupal-focused work, Node is mainly used for theme compilation, and most tooling tracks LTS without issue. Expose a `NODE_MAJOR` build arg to make the version easy to change. System-level tools (Claude Code, Lando, Playwright, yarn) are installed globally against the system Node as root. That way they keep working whichever nvm version is active.
+
+**nvm implementation:** nvm (`NVM_VERSION`, currently 0.41.0) is installed to `/home/coder/.nvm` with `PROFILE=/dev/null`, so the installer doesn't edit root's profiles. The Dockerfile appends the `NVM_DIR` export and the `nvm.sh`/`bash_completion` source lines to coder's `~/.bashrc`, which every Code Server terminal loads. No npm `prefix` is set, because that conflicts with nvm.
 
 ---
 
@@ -73,9 +77,9 @@ This document translates the PRD decisions and open questions into a concrete, s
 ---
 
 ### Phase 2 — Language Runtimes and Global Tooling
-**Goal:** Install PHP 8.3 + Composer, Node.js LTS + npm + yarn, and Python 3 + pip inside the image.
+**Goal:** Install PHP 8.4 + Composer + PHPUnit, Node.js LTS + npm + yarn + bun + nvm, Playwright + Chromium, and Python 3 + pip + uv inside the image.
 
-**Success test:** Open a Code Server terminal. Run `php --version`, `composer --version`, `node --version`, `npm --version`, `yarn --version`, `python3 --version`, `pip3 --version`. All commands resolve to expected versions.
+**Success test:** Open a Code Server terminal. Run `php --version`, `composer --version`, `phpunit --version`, `node --version`, `npm --version`, `yarn --version`, `bun --version`, `nvm --version`, `python3 --version`, `pip3 --version`, `uv --version`. All commands resolve to expected versions.
 
 **Files modified in this phase:**
 - `Dockerfile` (add runtime install layers)
@@ -83,13 +87,13 @@ This document translates the PRD decisions and open questions into a concrete, s
 ---
 
 ### Phase 3 — SSH Key Access and Git Configuration
-**Goal:** ~~SSH agent socket is forwarded into the container.~~ **[Revised — uses bind-mount]** Host `~/.ssh` is mounted read-only into the container. Git is configured with the identity from `.env`. `git push` works from the Code Server terminal.
+**Goal:** ~~SSH agent socket is forwarded into the container.~~ **[Revised — uses bind-mount]** Host `~/.ssh` is mounted read-write into the container. Git is configured with the identity from `.env`. `git push` works from the Code Server terminal.
 
 **Success test:** Open a Code Server terminal and run `ssh -T git@github.com`. Confirm successful authentication. Run `git config --global user.name` and confirm it matches `GIT_USER_NAME` in `.env`.
 
 **Files created or modified in this phase:**
 - `entrypoint.sh` (new — handles git config and execs code-server)
-- `docker-compose.yml` (add `~/.ssh:ro` mount and git environment variables)
+- `docker-compose.yml` (add `~/.ssh` mount and git environment variables)
 - `Dockerfile` (COPY entrypoint.sh, set ENTRYPOINT)
 
 ---
@@ -138,9 +142,9 @@ The most critical file. Every layer ordering decision has cache implications.
 
 **Layer order and rationale:**
 
-1. `FROM codercom/code-server:<version>` — The base provides Debian (bookworm), the `coder` user at UID 1000, and a working `code-server` binary. **Pin to a specific version tag** (not `latest`) for reproducibility. `latest` is acceptable during initial development.
+1. `FROM codercom/code-server:<version>` — The base provides Debian (bookworm), the `coder` user at UID 1000, and a working `code-server` binary. **Pin to a specific version tag** (not `latest`) for reproducibility. `latest` is acceptable during initial development. *(Current state: the Dockerfile still uses `codercom/code-server:latest`.)*
 
-2. `ARG USER_UID=1000` / `ARG USER_GID=1000` / `ARG DOCKER_GID=1001` / `ARG PHP_VERSION=8.3` / `ARG NODE_MAJOR=22` / `ARG LANDO_VERSION=3.26.2` — Declare all build args immediately after FROM so they are available throughout the build. These are build args, not ENV vars — they are only needed during the build.
+2. `ARG USER_UID=1000` / `ARG USER_GID=1000` / `ARG DOCKER_GID=1001` / `ARG PHP_VERSION=8.4` / `ARG PHPUNIT_MAJOR=13` / `ARG NODE_MAJOR=24` / `ARG LANDO_VERSION=3.26.9` — Declare the build args immediately after FROM so they are available throughout the build. These are build args, not ENV vars, and are only needed during the build. (`ARG NVM_VERSION=0.41.0` is declared next to the nvm step instead.)
 
 3. `USER root` — The base image drops to `coder` at the end of its own Dockerfile. Switch back to root to install system packages.
 
@@ -148,13 +152,15 @@ The most critical file. Every layer ordering decision has cache implications.
 
 4a. `RUN groupadd -g ${DOCKER_GID} docker && usermod -aG docker coder` — Create a `docker` group matching the host socket GID and add `coder` to it. Must happen before switching to `coder` so the group membership is baked in.
 
-5. `RUN` — **System prerequisites.** Install `curl`, `git`, `gnupg`, `gosu`, `lsb-release`, `ca-certificates`, `dnsmasq`, `iproute2`, and anything needed to add third-party package repositories. `gosu` is required by entrypoint.sh for privilege drop; `dnsmasq` and `iproute2` are used to resolve `*.lndo.site` from inside the container. This layer changes infrequently — near the top for maximum cache reuse.
+5. `RUN` — **System prerequisites.** Install `curl`, `git`, `gnupg`, `gosu`, `libatomic1`, `lsb-release`, `ca-certificates`, `unzip`, `wget`, `dnsmasq`, `iproute2`, and anything needed to add third-party package repositories. `gosu` is required by entrypoint.sh for privilege drop; `dnsmasq` and `iproute2` are used to resolve `*.lndo.site` from inside the container. This layer changes infrequently — near the top for maximum cache reuse.
 
 6. `RUN` — **Add PHP repository.** Add the Ondrej Sury Debian PHP repository (note: Debian variant, not Ubuntu — see Gotcha 6). Separate from the install step so that changing the package list below gets a cache hit on the repo-add step.
 
-7. `RUN` — **Install PHP + extensions.** Install `php${PHP_VERSION}-cli` and the following extensions: `mbstring`, `xml`, `curl`, `zip`, `gd`, `intl`, `mysql`, `pgsql`, `sqlite3`, `bcmath`. Add `xdebug` if local debugging is desired. End with `rm -rf /var/lib/apt/lists/*` to clean the apt cache in the same layer.
+7. `RUN` — **Install PHP + extensions.** Install `php${PHP_VERSION}-cli` and the following extensions: `mbstring`, `xml`, `curl`, `zip`, `gd`, `intl`, `mysql`, `pgsql`, `sqlite3`, `bcmath`, `xdebug`. End with `rm -rf /var/lib/apt/lists/*` to clean the apt cache in the same layer.
 
-8. `RUN` — **Install Composer.** Use the official installer: download `composer-setup.php`, verify the checksum against the published hash, run the installer with `--install-dir=/usr/local/bin --filename=composer`, remove the installer. Do not use the apt package — it lags behind.
+8. `RUN` — **Install Composer.** Use the official installer: fetch the expected SHA-384 from `composer.github.io/installer.sig`, download `getcomposer.org/installer` to a temp file, compare hashes (fail the build on mismatch), run it with `--install-dir=/usr/local/bin --filename=composer`, and remove the installer. Do not use the apt package, because it lags behind.
+
+8a. `RUN` — **Install PHPUnit.** Download `phar.phpunit.de/phpunit-${PHPUNIT_MAJOR}.phar` to `/usr/local/bin/phpunit`, `chmod +x` it, and run `phpunit --version` so a bad download fails the build. This is a global fallback; projects should prefer their own `vendor/bin/phpunit`. `PHPUNIT_MAJOR` must support `PHP_VERSION` (13 needs 8.4+, 12 needs 8.3+).
 
 9. `RUN` — **Add NodeSource repository.** Use the official NodeSource setup script for `NODE_MAJOR`. Separate layer for the same cache reason as PHP.
 
@@ -164,21 +170,33 @@ The most critical file. Every layer ordering decision has cache implications.
 
 11a. `RUN` — **Install uv.** Use the official installer from `astral.sh/uv/install.sh`. Move the binaries (`uv`, `uvx`) from `/root/.local/bin/` to `/usr/local/bin/` so they're available to all users.
 
-12. `RUN` — **Install global Drupal tooling.** Install Drush Launcher as a global tool. The correct approach is to download the drush launcher phar to `/usr/local/bin/drush` and `chmod +x` it — this puts it on PATH for all users without Composer global install complications. See Gotcha 7 for why `composer global require` as root is problematic.
+11b. `RUN` — **Install bun.** Use the official installer from `bun.sh/install`. Move `bun` from `/root/.bun/bin/` to `/usr/local/bin/`, symlink `bunx` to it, and remove `/root/.bun`.
+
+11c. `ENV PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` + `RUN` — **Install Playwright + Chromium.** `npm install -g playwright`, then `playwright install --with-deps chromium`. This installs the OS libraries via apt, which needs root. `chown` the browser directory to `coder` so browsers can be added or updated later without sudo.
+
+12. `RUN` — **Install GitHub CLI.** Add the official `cli.github.com` apt repository and install `gh`.
 
 12a. `RUN` — **Install Docker CLI + Compose plugin.** Add the official Docker apt repository and install `docker-ce-cli` and `docker-compose-plugin`. This provides the `docker` and `docker compose` commands connected to the host daemon via the mounted socket. Only the CLI is needed — the host daemon handles container execution.
 
-12b. `RUN npm install -g @lando/core@${LANDO_VERSION}` — Install Lando CLI as a global npm package (not via the `lando` installer binary). Rename the real binary: `ln -sf $(npm root -g)/@lando/core/bin/lando /usr/local/bin/lando.real`.
+12b. `RUN` — **Install global Drupal tooling.** Install Drush Launcher as a global tool. The correct approach is to download the drush launcher phar to `/usr/local/bin/drush` and `chmod +x` it — this puts it on PATH for all users without Composer global install complications. See Gotcha 7 for why `composer global require` as root is problematic.
 
-12c. `COPY lando-wrapper.sh /usr/local/bin/lando` — Install the path-translation wrapper as the `lando` command. `chmod +x` in the same or following `RUN` step.
+12c. `RUN` — **Install nvm.** Run the nvm `v${NVM_VERSION}` install script with `NVM_DIR=/home/coder/.nvm PROFILE=/dev/null`, then `chown -R coder:coder /home/coder/.nvm`. The shell hooks are added to coder's `~/.bashrc` in step 13a.
+
+12d. `RUN npm install -g @lando/core@${LANDO_VERSION}` — Install the Lando CLI as a global npm package, not via the `lando` installer binary. Then `cd` into `$(npm root -g)/@lando/core` and `npm install` the recipe/service plugins as **local deps of core**, because Lando's plugin discovery only looks in `<core>/node_modules/@lando/`. The plugins are `drupal`, `php`, `mysql`, `mariadb`, `postgres`, `nginx`, `apache`, `compose`, `redis`, `memcached`, `solr`, `elasticsearch`, `varnish`, `mailhog`, `phpmyadmin`, and `node`. Finally, link the real binary: `ln -sf $(npm root -g)/@lando/core/bin/lando /usr/local/bin/lando.real`.
+
+12e. `RUN npm install -g @anthropic-ai/claude-code` — Install Claude Code globally as root, so coder's `.npmrc` stays free of a global prefix that would conflict with nvm.
+
+12f. `COPY lando-wrapper.sh /usr/local/bin/lando` — Install the path-translation wrapper as the `lando` command. `chmod +x` in the following `RUN` step.
 
 13. `USER coder` — Switch to the `coder` user before installing extensions, so they land in `coder`'s home directory. **This switch must happen before the extension install step.** See Gotcha 1.
 
-14. `RUN mkdir -p /home/coder/.local/share/code-server/User` — Pre-create the settings directory as the `coder` user. This prevents Docker from creating a directory named `settings.json` when the bind-mount is applied. See Gotcha 2.
+13a. `RUN` — **Shell setup.** Append to `~/.bashrc`: `PATH` additions for `$HOME/.lando/bin` (single-quoted, so `$HOME` expands at shell start and follows the `HOST_HOME_DIR` remap) and `/home/coder/src` (this repo's `src/`, bind-mounted), `PLAYWRIGHT_BROWSERS_PATH`, `NVM_DIR`, and the nvm source lines. `ENV PATH` also puts `/home/coder/src` on the PATH for non-interactive processes.
+
+14. `RUN mkdir -p /home/coder/.local/share/code-server/User /home/coder/.claude /home/coder/src` — Pre-create the settings, Claude config, and scripts directories as the `coder` user. This stops Docker from creating a directory named `settings.json` when the bind-mount is applied (see Gotcha 2), and makes the `~/.claude` and `src` mount points coder-owned.
 
 15. `COPY extensions.txt /home/coder/extensions.txt` — Copy the extensions list. Placed after system installs (which change rarely) and as the `coder` user (for correct ownership).
 
-16. `RUN` — **Install core VS Code extensions.** Iterate over `extensions.txt` and call `code-server --install-extension <id>` for each. Must run as `coder`. Extensions install to `/home/coder/.local/share/code-server/extensions/`.
+16. `RUN` — **Install core VS Code extensions.** Iterate over `extensions.txt`, stripping `#` comments and whitespace, and call `code-server --install-extension <id>` for each. Collect any failures, and fail the build at the end if any extension didn't install. Must run as `coder`. Extensions install to `/home/coder/.local/share/code-server/extensions/`.
 
 17. `USER root` — Switch back to root before copying the entrypoint, since `entrypoint.sh` now runs as root and drops to `coder` via `gosu`.
     `COPY entrypoint.sh /usr/local/bin/entrypoint.sh`
@@ -187,6 +205,8 @@ The most critical file. Every layer ordering decision has cache implications.
 18. `WORKDIR /home/coder/code` — Set the default working directory to the mounted code volume so new terminals open there.
 
 19. `ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]` — Override the base image's entrypoint with our script. The script is responsible for eventually calling code-server. See Tricky Details on `exec "$@"`.
+
+20. `CMD ["code-server", "--bind-addr", "0.0.0.0:8080", "."]` — The command the entrypoint hands off to. `.` resolves to the `WORKDIR` (`/home/coder/code`).
 
 ---
 
@@ -209,6 +229,7 @@ The most critical file. Every layer ordering decision has cache implications.
   - `ACQUIA_KEY`, `ACQUIA_SECRET`, `ACSF_API_KEY`, `ACSF_USERNAME` — Acquia/ACSF credentials
   - `OPENAI_KEY`, `HOMEASSISTANT_WEBHOOK`, `CLAUDE_STOP_WEBHOOK_URL` — integration webhooks
   - `VAULT_ADDR`, `VAULT_USER`, `VAULT_PASS` — HashiCorp Vault connection details
+  - `CLAUDE_CONFIG_DIR=/home/coder/.claude` — hard-coded, not taken from `.env`. Keeps Claude Code's `.claude.json` inside the `~/.claude` directory mount (see volume 8)
 
 - `volumes` block:
   1. `${HOST_CODE_DIR}:/home/coder/code` — host code directory at container path, read-write
@@ -220,7 +241,9 @@ The most critical file. Every layer ordering decision has cache implications.
   7. `npm-cache:/home/coder/.npm` — named volume for npm cache persistence
   8. `${CLAUDE_CONFIG_DIR:-~/.claude}:/home/coder/.claude` — Claude Code credentials passthrough. `.claude.json` is deliberately not mounted as a separate single file: the container sets `CLAUDE_CONFIG_DIR=/home/coder/.claude` so Claude Code stores it inside this directory mount (single-file bind mounts on Docker Desktop/WSL2 dangle once the host rewrites the file's inode). `entrypoint.sh` seeds it from `~/.claude/backups/` on first start.
   9. `./claude-config:/home/coder/claude-config` — portable Claude Code customizations (commands, agents, settings, MCP config)
+  9a. `./src:/home/coder/src` — helper scripts directory, on `PATH`
   10. `/var/run/docker.sock:/var/run/docker.sock` — Docker socket for Docker CLI and Lando CLI
+  11. `~/.acquia:/home/coder/.acquia:ro` — Acquia CLI credentials, read-only. This mount is always on; if `~/.acquia` doesn't exist on the host, Docker creates it as root-owned
 
 - `volumes` top-level — declare: `code-server-extensions: {}` and `npm-cache: {}`
 
@@ -233,7 +256,7 @@ The most critical file. Every layer ordering decision has cache implications.
 Documents optional per-developer volume mounts that users can activate by copying to `docker-compose.override.yml` (gitignored).
 
 **Content:**
-- Acquia Cloud credentials mount: `~/.acquia:/home/coder/.acquia:ro` — for Acquia CLI access
+- A commented-out Acquia Cloud credentials mount: `~/.acquia:/home/coder/.acquia:ro`. *(This is now redundant, because the base `docker-compose.yml` mounts `~/.acquia` unconditionally.)*
 - Clear comment that this file is an example and `docker-compose.override.yml` must never be committed
 - Note that Docker socket, Docker CLI, and Lando CLI are already built into the base `docker-compose.yml` — no override needed for those
 
@@ -255,9 +278,10 @@ DOCKER_GID=1001                # Match output of: stat -c '%g' /var/run/docker.s
 GIT_USER_NAME=Your Name
 GIT_USER_EMAIL=you@example.com
 GITHUB_TOKEN=                  # Optional; for gh CLI and private repo access
+CLAUDE_CONFIG_DIR=/home/your-username/.claude   # Absolute path; Compose won't expand ~ from .env
 ```
 
-Add explanatory comments above each variable describing what it does and how to find the correct value.
+It also has blank optional entries for `ACQUIA_KEY`, `ACQUIA_SECRET`, `ACSF_API_KEY`, `ACSF_USERNAME`, `OPENAI_KEY`, `HOMEASSISTANT_WEBHOOK`, `CLAUDE_STOP_WEBHOOK_URL`, `VAULT_ADDR`, `VAULT_USER`, and `VAULT_PASS`. Add explanatory comments above each variable describing what it does and how to find the correct value.
 
 ---
 
@@ -266,6 +290,8 @@ Add explanatory comments above each variable describing what it does and how to 
 **Must include:**
 - `.env`
 - `docker-compose.override.yml`
+- `logs/`
+- `.claude/settings.local.json`
 - OS files (`.DS_Store`, `Thumbs.db`)
 
 **Must NOT include:**
@@ -284,11 +310,11 @@ Prevents unnecessary files from being sent to the Docker build daemon.
 - `.git/`
 - `docker-compose.override.yml`
 - `logs/`
-- `README.md`
 - `docs/`
-- Any editor config files
+- `*.md` (covers `README.md` and `CLAUDE.md`)
+- `!extensions.txt` (explicit re-include)
 
-The build context only needs: `Dockerfile`, `entrypoint.sh`, `lando-wrapper.sh`, `extensions.txt`, `config/settings.json`.
+The build context only needs `Dockerfile`, `entrypoint.sh`, `lando-wrapper.sh`, and `extensions.txt`. (`config/settings.json` is bind-mounted at runtime, not copied into the image.)
 
 ---
 
@@ -315,9 +341,11 @@ Runs every time the container starts as **root** (the Dockerfile's final `USER` 
    - Merge `settings.json`: base settings from repo win for everything except `permissions` (preserved from existing `~/.claude/settings.json`), using a Python one-liner for JSON merge
    - `chown -R coder:coder ~/.claude`
 
+5a. **Seed `.claude.json`** — If `${CLAUDE_CONFIG_DIR}/.claude.json` is missing, copy the newest valid `~/.claude/backups/.claude.json.backup.*` into place (`chmod 600`, owned by coder). If no backup exists, print a hint to `cp ~/.claude.json ~/.claude/.claude.json`.
+
 6. **Validate SSH keys (optional but helpful):** Check that `~/.ssh` is accessible. Emit a warning if not; do not exit.
 
-7. **Environment variable persistence** — Write all Docker-injected env vars (`GITHUB_TOKEN`, `GIT_USER_NAME`, `HOST_CODE_DIR`, `HOST_HOME_DIR`, `ACQUIA_KEY`, `VAULT_ADDR`, etc.) to `~/.docker-env` as `export VAR=VALUE` lines. Append a source line to `~/.bashrc` (idempotent — only adds once). This is necessary because Code Server's integrated terminal spawns new bash sessions that don't inherit PID 1's environment.
+7. **Environment variable persistence** — Write all Docker-injected env vars (`GH_TOKEN`, `GIT_USER_NAME`, `HOST_CODE_DIR`, `HOST_HOME_DIR`, `ACQUIA_KEY`, `VAULT_ADDR`, etc.) to `~/.docker-env` as `export VAR=VALUE` lines. When `HOST_HOME_DIR` remapping is active, also symlink `~/.docker-env` into `${HOST_HOME_DIR}`, because the dotfile symlink pass in step 2 ran before the file existed. Append a source line to `~/.bashrc` (idempotent — only adds once). This is necessary because Code Server's integrated terminal spawns new bash sessions that don't inherit PID 1's environment.
 
 8. `exec gosu coder "$@"` — **Critical.** Drops to the `coder` user and replaces the shell process with the code-server command so signals (SIGTERM, SIGINT) pass through correctly.
 
@@ -353,15 +381,17 @@ Keep this list conservative. Extensions increase image size and build time. Proj
 
 Standard VS Code `settings.json`. Committed to the repo, bind-mounted into the container.
 
-**Settings to include:**
-- `"editor.formatOnSave": true`
+**Core settings:**
 - `"editor.tabSize": 2` (Drupal uses 2 spaces)
 - `"editor.insertSpaces": true`
 - `"files.trimTrailingWhitespace": true`
 - `"files.insertFinalNewline": true`
-- `"php.validate.executablePath": "/usr/bin/php"`
+- `"php.validate.executablePath": "/usr/bin/php"` (an update-alternatives link to the installed `php${PHP_VERSION}`)
+- `"intelephense.environment.phpVersion": "8.4.0"` — makes IntelliSense target the installed PHP. **Keep in sync with `PHP_VERSION`.**
 - `"terminal.integrated.defaultProfile.linux": "bash"`
 - `"git.autofetch": false` (disable to avoid background SSH agent prompts)
+
+Because the file is bind-mounted read-write, it also collects personal UI preferences (theme, terminal font, Claude Code panel placement, and so on). Those are fine to commit. ~~`"editor.formatOnSave": true`~~ was planned but is not set.
 
 Do not add extension-specific settings for extensions not in `extensions.txt`. Keep it generic enough to work out of the box.
 
@@ -379,8 +409,10 @@ The onboarding document. A developer on a new machine should be able to follow i
 4. **Lando Workflow** — run `lando` commands directly from the Code Server terminal; explain the path-translation wrapper; list requirements (`HOST_CODE_DIR`, `DOCKER_GID`, host Lando installation)
 5. **Adding Extensions** — hybrid model explained; add to `extensions.txt` + rebuild for permanent additions, or install interactively for session-persistent additions
 6. **Rebuilding the Image** — `docker compose down`, optionally `docker volume rm <project>_code-server-extensions` (required if extensions changed), `docker compose build`, `docker compose up -d`
-7. **Changing PHP/Node Versions** — explain the build args
-8. **Optional Mounts** — document the override file for Acquia credentials and other per-developer mounts
+4a. **Claude Code** — host credential passthrough, where `.claude.json` lives, and the `claude-config/` sync
+7. **Changing Tool Versions** — table of version build args (`PHP_VERSION`, `PHPUNIT_MAJOR`, `NODE_MAJOR`, `NVM_VERSION`, `LANDO_VERSION`), plus the Intelephense sync note
+8. **Optional Mounts** — document the override file for per-developer mounts
+8a. **Environment Variables** — table of every `.env` variable
 9. **Troubleshooting** — common failure modes from the Gotchas section below
 
 ---
@@ -464,7 +496,7 @@ docker pull codercom/code-server:latest
 docker inspect codercom/code-server:latest --format='{{.Config.Entrypoint}} {{.Config.Cmd}}'
 ```
 
-Your entrypoint's final line is `exec "$@"`, which expands to the CMD passed by Docker (or whatever the base image's CMD is). Verify the base image's CMD so you know what `"$@"` will contain.
+The entrypoint's final line is `exec gosu coder "$@"`. `"$@"` expands to the CMD passed by Docker, which is the Dockerfile's `CMD ["code-server", "--bind-addr", "0.0.0.0:8080", "."]`. Verify the base image's CMD so you know what `"$@"` will contain.
 
 If the base image uses an ENTRYPOINT rather than a CMD, and you replace the ENTRYPOINT, you need to know what the base ENTRYPOINT would have called and call it yourself. A common pattern is to hardcode the final invocation if the base invocation is known and stable (e.g., `exec /usr/bin/code-server --bind-addr 0.0.0.0:8080 /home/coder/code`).
 
@@ -495,3 +527,9 @@ If `composer global require` runs as root, packages land in `/root/.config/compo
 
 **Gotcha 8: docker compose vs docker-compose**
 Modern Docker ships `docker compose` (space, plugin), not `docker-compose` (hyphen, deprecated standalone binary). Use `docker compose` throughout the README. The standalone binary may not be present in the WSL2 Docker environment.
+
+**Gotcha 9: PHP version lives in two places**
+`PHP_VERSION` (Dockerfile build arg) controls the runtime, and `intelephense.environment.phpVersion` (`config/settings.json`) controls IntelliSense. If they drift, the editor flags valid syntax as errors or suggests APIs the runtime lacks. `PHPUNIT_MAJOR` must also support the chosen PHP version.
+
+**Gotcha 10: Never bind-mount a single file the host rewrites atomically**
+Docker Desktop/WSL2 pins a single-file bind mount to the source inode at container-create time. Tools like Claude Code rewrite `~/.claude.json` via temp-file + rename, which leaves the mount dangling, and the next `docker compose up` fails with an OCI "error mounting ... no such file or directory". Mount the containing directory instead (this is why `CLAUDE_CONFIG_DIR` is used).

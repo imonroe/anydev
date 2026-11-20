@@ -11,6 +11,7 @@ Built for PHP/Drupal development, with Composer, Drush Launcher, and a curated s
 - **Code Server** — VS Code in the browser, accessible on a configurable local port
 - **PHP 8.4** + Composer + PHPUnit + Drush Launcher + Xdebug
 - **Node.js 24 LTS** + npm + yarn + [bun](https://bun.sh) (fast JavaScript runtime & package manager)
+- **[nvm](https://github.com/nvm-sh/nvm)** — switch to another Node version per project (`nvm install 22 && nvm use 22`); loaded from `~/.bashrc`
 - **[Playwright](https://playwright.dev)** + Chromium (with OS dependencies) — preinstalled for browser automation; browsers live in a shared `PLAYWRIGHT_BROWSERS_PATH`
 - **Python 3** + pip + venv + [uv](https://github.com/astral-sh/uv) (fast Python package manager)
 - **Git** with SSH key access via `~/.ssh` mount (read-write for `known_hosts` updates)
@@ -21,6 +22,7 @@ Built for PHP/Drupal development, with Composer, Drush Launcher, and a curated s
 - Declarative VS Code extension management via `extensions.txt`
 - Settings synced via git through `config/settings.json`
 - **dnsmasq** — resolves `*.lndo.site` URLs from inside the container so Lando dev sites are reachable
+- **`src/` on `PATH`** — this repo's `src/` is mounted at `/home/coder/src` and added to `PATH`, so helper scripts you drop there (and `chmod +x`) run from any terminal
 
 ## How It Works
 
@@ -204,12 +206,22 @@ docker compose up -d
 
 ---
 
-## Changing PHP or Node Versions
+## Changing Tool Versions
 
-Edit the build args in `docker-compose.yml` or pass them on the command line:
+Tool versions are Dockerfile build args:
+
+| Build arg | Default | Controls |
+|-----------|---------|----------|
+| `PHP_VERSION` | `8.4` | PHP runtime and extensions (Ondrej Sury repo) |
+| `PHPUNIT_MAJOR` | `13` | Global PHPUnit phar major version |
+| `NODE_MAJOR` | `24` | System Node.js (NodeSource) |
+| `NVM_VERSION` | `0.41.0` | nvm release |
+| `LANDO_VERSION` | `3.26.9` | `@lando/core` version |
+
+`docker-compose.yml` only passes `USER_UID`, `USER_GID`, and `DOCKER_GID` by default. To override a version, pass it on the command line, or add it under `build.args` in `docker-compose.yml` to make it stick:
 
 ```sh
-docker compose build --build-arg PHP_VERSION=8.3 --build-arg PHPUNIT_MAJOR=12 --build-arg NODE_MAJOR=20
+docker compose build --build-arg PHP_VERSION=8.3 --build-arg PHPUNIT_MAJOR=12 --build-arg NODE_MAJOR=22
 docker compose up -d
 ```
 
@@ -219,6 +231,8 @@ When changing PHP versions, also:
 - Update `intelephense.environment.phpVersion` in `config/settings.json` so IntelliSense matches the runtime.
 
 The global `phpunit` is a fallback; projects with PHPUnit in `composer.json` (e.g. Drupal) should run `vendor/bin/phpunit` to use their pinned version.
+
+For a one-off Node version in a single project, you don't need to rebuild — use `nvm install <version>` in the terminal instead.
 
 ---
 
@@ -232,8 +246,9 @@ cp docker-compose.override.yml.example docker-compose.override.yml
 docker compose up -d
 ```
 
-**Available options:**
-- **Acquia Cloud credentials** — Mount `~/.acquia` read-only for Acquia CLI access
+The example contains a placeholder mount. Use it for your own per-machine mounts. Acquia credentials don't need it, because `~/.acquia` is already mounted read-only by `docker-compose.yml`.
+
+**Note:** because `~/.acquia` is always mounted, create it on the host (`mkdir -p ~/.acquia`) even if you don't use Acquia. Otherwise Docker creates it as a root-owned directory.
 
 ---
 
@@ -255,7 +270,11 @@ All environment variables are configured in `.env` (copied from `.env.example`).
 | `ACQUIA_KEY` / `ACQUIA_SECRET` | Acquia Cloud API credentials | No |
 | `ACSF_API_KEY` / `ACSF_USERNAME` | Acquia Site Factory credentials | No |
 | `VAULT_ADDR` / `VAULT_USER` / `VAULT_PASS` | HashiCorp Vault connection details | No |
+| `OPENAI_KEY` | OpenAI API key | No |
+| `HOMEASSISTANT_WEBHOOK` | Home Assistant webhook URL | No |
 | `CLAUDE_STOP_WEBHOOK_URL` | Webhook called when Claude Code finishes a task | No |
+
+`GITHUB_TOKEN` is passed into the container as `GH_TOKEN`, the variable `gh` reads.
 
 See `.env.example` for the full list with descriptions.
 
@@ -330,6 +349,7 @@ anydev/
 ├── extensions.txt                      # Declarative VS Code extension list
 ├── config/
 │   └── settings.json                   # VS Code settings (committed, bind-mounted)
+├── src/                                # Helper scripts; mounted at /home/coder/src and on PATH
 ├── claude-config/                      # Portable Claude Code customizations
 │   ├── commands/                       # Custom slash commands (symlinked into ~/.claude/)
 │   ├── agents/                         # Custom agent definitions (symlinked into ~/.claude/)

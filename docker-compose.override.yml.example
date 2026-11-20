@@ -4,13 +4,12 @@
 # Uncomment only the sections you need.
 # docker-compose.override.yml is gitignored and must NEVER be committed.
 #
-# Note: /var/run/docker.sock, Docker CLI, and Lando CLI are already built into
-# the container and docker-compose.yml. No override is needed for those.
+# Note: /var/run/docker.sock, Docker CLI, Lando CLI, and the ~/.acquia
+# credentials mount (read-only) are already provided by the image and
+# docker-compose.yml. No override is needed for those.
 
 services:
   code-server:
     volumes:
-      # --- Acquia Cloud credentials ---
-      # Mount your host ~/.acquia directory (read-only) for Acquia CLI access.
-      # Only enable if ~/.acquia exists on the host.
-      #- ~/.acquia:/home/coder/.acquia:ro
+      # --- Example: extra per-machine mount ---
+      #- ~/some-dir:/home/coder/some-dir:ro

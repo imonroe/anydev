@@ -34,8 +34,9 @@ Host Machine (Windows + WSL2)
 ├── Docker Engine (running inside WSL2)
 │   ├── [code-server container]  ← This project
 │   │   ├── Code Server (VS Code in browser)
-│   │   ├── PHP + Composer
-│   │   ├── Node.js + npm/yarn
+│   │   ├── PHP 8.4 + Composer + PHPUnit + Drush Launcher + Xdebug
+│   │   ├── Node.js 24 + npm/yarn + bun + nvm
+│   │   ├── Playwright + Chromium
 │   │   ├── Python + pip
 │   │   ├── Docker CLI + Compose plugin (via mounted host socket)
 │   │   ├── Lando CLI (with path-translation wrapper)
@@ -66,9 +67,9 @@ The Code Server container and Lando containers are **sibling containers** manage
 |----|-------------|
 | F-01 | Code Server must be accessible via browser on a configurable local port |
 | F-02 | The container must have PHP (8.2+), Composer, Node.js (LTS), npm, yarn, Python 3, pip, venv, and uv installed |
-| F-03 | Global Drupal tooling must be available: Drush launcher, Drupal Console (where applicable) |
+| F-03 | Global Drupal tooling must be available: Drush launcher, Drupal Console (where applicable). **[Status]** Drush Launcher and a global PHPUnit fallback are installed. Drupal Console is not installed. |
 | F-04 | The host `~/code` directory must be mounted read/write into the container |
-| F-05 | VS Code extensions must be declaratively defined and auto-installed on container start |
+| F-05 | VS Code extensions must be declaratively defined and auto-installed. **[Revised]** They are installed at image build time from `extensions.txt`, not on container start. |
 | F-06 | Environment variables (API keys, tokens, etc.) must be injectable via `.env` file, not hardcoded in the image |
 | F-07 | SSH key access must work inside the container for git operations (via read-write `~/.ssh` bind-mount, allowing `known_hosts` updates) |
 | F-08 | Git must be configured with host identity (name, email) via environment variables |
@@ -128,7 +129,7 @@ The Code Server container and Lando containers are **sibling containers** manage
 - **Alternative — Read-only `.ssh` mount:** Bind-mount `~/.ssh` as read-only into the container. Simpler, but copies key material into the container's accessible filesystem.
 - **For HTTPS git:** Use a Git credential helper by mounting the host's git config and credential store, or store a Personal Access Token in the `.env` file.
 
-**Resolution approach:** ~~SSH agent forwarding.~~ **[Revised]** Read-only `~/.ssh` bind-mount is used. Simpler, requires no socket path maintenance across reboots, and is equally secure (keys are read-only inside the container, and UID matching ensures correct permissions).
+**Resolution approach:** ~~SSH agent forwarding.~~ **[Revised]** `~/.ssh` is bind-mounted **read-write**. This is simpler, needs no socket path maintenance across reboots, and lets the container update `known_hosts`. UID matching ensures correct key permissions.
 
 ---
 
@@ -189,6 +190,7 @@ anydev/
 ├── extensions.txt                        # declarative list of VS Code extension IDs
 ├── config/
 │   └── settings.json                     # Code Server / VS Code settings
+├── src/                                  # Spare spot for helper scripts
 ├── claude-config/                        # Portable Claude Code customizations
 │   ├── commands/                         # Custom slash commands
 │   ├── agents/                           # Custom agent definitions
@@ -227,6 +229,8 @@ anydev/
 | `VAULT_ADDR` | HashiCorp Vault server address | `https://vault.example.com` |
 | `VAULT_USER` | Vault username | *(secret)* |
 | `VAULT_PASS` | Vault password | *(secret)* |
+| `OPENAI_KEY` | OpenAI API key | *(secret)* |
+| `HOMEASSISTANT_WEBHOOK` | Home Assistant webhook URL | *(optional)* |
 | `CLAUDE_STOP_WEBHOOK_URL` | Webhook URL called when Claude Code finishes a task | *(optional)* |
 
 Sensitive variables (API keys, hosting tokens, etc.) should be added per-developer in `.env` and documented but not valued in `.env.example`.
@@ -237,9 +241,9 @@ Sensitive variables (API keys, hosting tokens, etc.) should be added per-develop
 
 1. **Drush access pattern:** ~~Host terminal baseline.~~ **Resolved:** Full Lando CLI is available inside the container via a path-translation wrapper. Docker socket is always mounted. See implementation_plan.md Phase 6.
 
-2. **PHP version flexibility:** **Resolved:** Pinned to PHP 8.3. `PHP_VERSION` build arg makes it easy to change. Rebuild required to switch versions.
+2. **PHP version flexibility:** **Resolved:** Pinned to a single PHP version, currently 8.4 (originally 8.3). The `PHP_VERSION` build arg makes it easy to change, and switching versions requires a rebuild. Keep `intelephense.environment.phpVersion` in `config/settings.json` in sync.
 
-3. **Node version management:** **Resolved:** Single LTS Node.js 22 via NodeSource. `NODE_MAJOR` build arg available. No `nvm`/`fnm`.
+3. **Node version management:** **Resolved (revised):** System Node.js 24 LTS via NodeSource (`NODE_MAJOR` build arg). ~~No `nvm`/`fnm`.~~ nvm (`NVM_VERSION`, currently 0.41.0) is now installed and sourced from `~/.bashrc` for per-project version switching.
 
 4. **Persistence strategy for Code Server settings:** **Resolved:** `config/settings.json` is bind-mounted from the repo. VS Code UI edits write back to the file, keeping settings in git.
 

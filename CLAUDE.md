@@ -12,15 +12,16 @@ anydev/
 ├── README.md                    # Project overview and setup instructions
 ├── Dockerfile                   # Multi-layer image based on codercom/code-server
 ├── docker-compose.yml           # Service config (ports, volumes, env vars)
-├── docker-compose.override.yml.example  # Optional mounts (e.g., Acquia credentials)
+├── docker-compose.override.yml.example  # Template for per-machine extra mounts
 ├── .env.example                 # Environment variable template (committed)
 ├── .dockerignore                # Build context filtering
-├── entrypoint.sh                # Container startup script (git config, SSH validation)
+├── entrypoint.sh                # Container startup (home remap, dnsmasq, git config, Claude config sync, env persistence)
 ├── lando-wrapper.sh             # Lando path-translation wrapper (see Lando section)
 ├── extensions.txt               # Declarative VS Code extension list
-├── .gitignore                   # Ignores .env, docker-compose.override.yml, logs/
+├── .gitignore                   # Ignores .env, docker-compose.override.yml, logs/, .claude/settings.local.json
 ├── config/
 │   └── settings.json            # VS Code settings (bind-mounted into container)
+├── src/                         # Helper scripts; bind-mounted to /home/coder/src and on PATH
 ├── claude-config/               # Portable Claude Code customizations (tracked in repo)
 │   ├── commands/                # Slash commands (symlinked into ~/.claude/commands/)
 │   ├── agents/                  # Custom agent definitions (symlinked into ~/.claude/agents/)
@@ -41,6 +42,11 @@ anydev/
 - **Secrets via `.env`:** Gitignored; `.env.example` committed as template
 - **Docker socket:** `/var/run/docker.sock` always mounted; `DOCKER_GID` build arg sets group membership so `coder` can use it without sudo
 - **Lando interop:** Full Lando CLI available inside the container via `lando-wrapper.sh` (see below)
+- **Node versions:** System Node (NodeSource, `NODE_MAJOR`) hosts the global tools; nvm is installed in `/home/coder/.nvm` and sourced from `~/.bashrc` for per-project switching. Global tools are installed as root without an npm prefix so they don't conflict with nvm
+- **Acquia credentials:** `~/.acquia` is always mounted read-only by `docker-compose.yml`, so it must exist on the host
+- **PATH additions:** `/home/coder/src` (this repo's `src/`, bind-mounted) and `$HOME/.lando/bin` (expanded at shell start, so it follows the `HOST_HOME_DIR` remap)
+- **GitHub token:** `.env`'s `GITHUB_TOKEN` is passed in as `GH_TOKEN` (what `gh` reads) and persisted to `~/.docker-env` under that name
+- **Composer:** installed via the official installer after verifying its SHA-384 against `composer.github.io/installer.sig`
 - **dnsmasq for `*.lndo.site`:** `entrypoint.sh` starts a dnsmasq instance that resolves `*.lndo.site` to the Docker host gateway, so Lando development URLs are reachable from inside the container
 - **Environment persistence:** `entrypoint.sh` writes Docker env vars to `~/.docker-env`, which is sourced from `~/.bashrc`. This ensures environment variables are available in Code Server's integrated terminal (which spawns new bash sessions that don't inherit PID 1's environment)
 - **npm cache volume:** A named `npm-cache` volume persists npm's cache across container restarts
@@ -90,6 +96,7 @@ The `claude-config/` directory holds portable Claude Code configuration that tra
 | Node.js 24 LTS | NodeSource apt repo | `node`, `npm` |
 | yarn | `npm install -g` | `yarn` |
 | bun | Official installer (bun.sh) | `bun`, `bunx` |
+| nvm | Official install script (`NVM_VERSION`) | `nvm` (interactive shells) |
 | Playwright + Chromium | `npm install -g playwright` + `playwright install --with-deps chromium` | `playwright` (browsers in `/opt/pw-browsers`) |
 | Python 3 + pip + venv | apt | `python3`, `pip3` |
 | uv | Official installer (astral.sh) | `uv`, `uvx` |
