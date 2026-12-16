@@ -45,6 +45,7 @@ services:
       - ./src:/home/coder/src
       - /var/run/docker.sock:/var/run/docker.sock
       - ~/.acquia:/home/coder/.acquia:ro
+      - ${OBSIDIAN_PATH}:/home/coder/obsidian
     restart: unless-stopped
 
 volumes:
